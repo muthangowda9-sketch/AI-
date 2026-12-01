@@ -1,0 +1,297 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Tic Tac Toe - AI Difficulty Modes</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body>
+    <div class="container">
+        <h1>🎮 Tic Tac Toe</h1>
+        
+        <div class="settings">
+            <div class="setting-group">
+                <label for="modeSelect">Mode:</label>
+                <select id="modeSelect">
+                    <option value="ai">🤖 vs AI</option>
+                    <option value="two-player">👥 Two Players</option>
+                </select>
+            </div>
+            
+            <div class="setting-group" id="difficultyGroup">
+                <label for="difficultySelect">🤔 Difficulty:</label>
+                <select id="difficultySelect">
+                    <option value="easy">😊 Easy</option>
+                    <option value="medium" selected>🤔 Medium</option>
+                    <option value="hard">😈 Hard</option>
+                </select>
+            </div>
+            
+            <button class="btn btn-start" id="startGameBtn">🚀 Start Game</button>
+        </div>
+        
+        <div class="game-status" id="gameStatus">
+            <span class="status-text" id="statusText">Click "Start Game" to begin</span>
+        </div>
+
+        <div class="board" id="board"></div>
+
+        <div class="controls">
+            <button class="btn btn-reset" id="resetBtn">🔄 Reset Game</button>
+        </div>
+
+        <div class="game-info">
+            <div class="player-info">
+                <div class="player player-x">
+                    <span class="symbol">X</span>
+                    <span class="label" id="player1Label">You</span>
+                </div>
+                <div class="vs">VS</div>
+                <div class="player player-o">
+                    <span class="symbol">O</span>
+                    <span class="label" id="player2Label">AI</span>
+                    <span class="difficulty-badge" id="difficultyBadge">Medium</span>
+                </div>
+            </div>
+        </div>
+        
+        <div class="score-board">
+            <div class="score-item">
+                <span class="score-label">🏆 Your Wins</span>
+                <span class="score-value" id="playerScore">0</span>
+            </div>
+            <div class="score-item">
+                <span class="score-label">🤖 AI Wins</span>
+                <span class="score-value" id="aiScore">0</span>
+            </div>
+            <div class="score-item">
+                <span class="score-label">🤝 Draws</span>
+                <span class="score-value" id="drawScore">0</span>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        let gameId = null;
+        let currentGameState = null;
+        let aiEnabled = true;
+        let currentDifficulty = 'medium';
+        let scores = { player1: 0, player2: 0, draw: 0 };
+
+        async function newGame(aiEnabledParam = true, difficulty = 'medium') {
+            try {
+                currentDifficulty = difficulty;
+                
+                const response = await fetch('/new_game', {
+                    method: 'POST',
+                    headers: { 
+                        'Content-Type': 'application/json'
+                    },
+                    body: JSON.stringify({
+                        ai_enabled: aiEnabledParam,
+                        difficulty: difficulty
+                    })
+                });
+                
+                if (!response.ok) {
+                    throw new Error(`HTTP error! status: ${response.status}`);
+                }
+                
+                const data = await response.json();
+                
+                if (data.error) {
+                    throw new Error(data.error);
+                }
+                
+                gameId = data.game_id;
+                currentGameState = data.game_state;
+                aiEnabled = data.game_state.ai_enabled;
+                
+                renderBoard();
+                updateStatus();
+                updateLabels();
+                updateDifficultyBadge(difficulty);
+            } catch (error) {
+                console.error('Error starting game:', error);
+                alert('Failed to start game. Please refresh the page.');
+            }
+        }
+
+        async function makeMove(position) {
+            if (!gameId || currentGameState.game_over) return;
+            if (currentGameState.board[position] !== '') return;
+            
+            if (aiEnabled && currentGameState.current_player === 'O') {
+                return;
+            }
+
+            try {
+                const response = await fetch('/move', {
+                    method: 'POST',
+                    headers: { 
+                        'Content-Type': 'application/json'
+                    },
+                    body: JSON.stringify({
+                        game_id: gameId,
+                        position: position
+                    })
+                });
+                
+                if (!response.ok) {
+                    throw new Error(`HTTP error! status: ${response.status}`);
+                }
+                
+                const data = await response.json();
+                
+                if (data.success) {
+                    currentGameState = data.game_state;
+                    renderBoard();
+                    updateStatus();
+                    updateScores(data.message);
+                } else {
+                    alert(data.message);
+                }
+            } catch (error) {
+                console.error('Error making move:', error);
+                alert('Failed to make move. Please try again.');
+            }
+        }
+
+        async function resetGame() {
+            if (!gameId) {
+                await newGame(aiEnabled, currentDifficulty);
+                return;
+            }
+
+            try {
+                const response = await fetch('/reset', {
+                    method: 'POST',
+                    headers: { 
+                        'Content-Type': 'application/json'
+                    },
+                    body: JSON.stringify({ 
+                        game_id: gameId 
+                    })
+                });
+                
+                if (!response.ok) {
+                    throw new Error(`HTTP error! status: ${response.status}`);
+                }
+                
+                const data = await response.json();
+                if (data.success) {
+                    currentGameState = data.game_state;
+                    renderBoard();
+                    updateStatus();
+                }
+            } catch (error) {
+                console.error('Error resetting game:', error);
+                alert('Failed to reset game. Please try again.');
+            }
+        }
+
+        function renderBoard() {
+            const boardElement = document.getElementById('board');
+            boardElement.innerHTML = '';
+            
+            for (let i = 0; i < 9; i++) {
+                const cell = document.createElement('div');
+                cell.className = 'cell';
+                cell.dataset.position = i;
+                
+                const symbol = currentGameState.board[i];
+                if (symbol) {
+                    cell.textContent = symbol;
+                    cell.classList.add(symbol === 'X' ? 'x-move' : 'o-move');
+                }
+                
+                cell.addEventListener('click', () => makeMove(i));
+                boardElement.appendChild(cell);
+            }
+        }
+
+        function updateStatus() {
+            const statusText = document.getElementById('statusText');
+            
+            if (currentGameState.game_over) {
+                if (currentGameState.winner === 'Draw') {
+                    statusText.textContent = "🤝 It's a Draw!";
+                } else if (currentGameState.winner === 'X') {
+                    statusText.textContent = "🎉 You Win! Amazing!";
+                } else if (currentGameState.winner === 'O') {
+                    statusText.textContent = "🤖 AI Wins! Better luck next time!";
+                }
+            } else {
+                let playerText = currentGameState.current_player === 'X' ? 'Your' : 'AI\'s';
+                if (!aiEnabled) {
+                    playerText = currentGameState.current_player === 'X' ? "Player X's" : "Player O's";
+                }
+                statusText.textContent = `${playerText} turn`;
+            }
+        }
+
+        function updateLabels() {
+            if (aiEnabled) {
+                document.getElementById('player1Label').textContent = '👤 You';
+                document.getElementById('player2Label').textContent = '🤖 AI';
+            } else {
+                document.getElementById('player1Label').textContent = '👤 Player 1';
+                document.getElementById('player2Label').textContent = '👤 Player 2';
+            }
+        }
+
+        function updateDifficultyBadge(difficulty) {
+            const badge = document.getElementById('difficultyBadge');
+            const badgeText = {
+                'easy': '😊 Easy',
+                'medium': '🤔 Medium',
+                'hard': '😈 Hard'
+            };
+            badge.textContent = badgeText[difficulty] || 'Medium';
+        }
+
+        function updateScores(message) {
+            if (message) {
+                if (message.includes('You win')) {
+                    scores.player1++;
+                } else if (message.includes('AI wins')) {
+                    scores.player2++;
+                } else if (message.includes('draw')) {
+                    scores.draw++;
+                }
+            }
+            
+            document.getElementById('playerScore').textContent = scores.player1;
+            document.getElementById('aiScore').textContent = scores.player2;
+            document.getElementById('drawScore').textContent = scores.draw;
+        }
+
+        // Event Listeners
+        document.addEventListener('DOMContentLoaded', () => {
+            document.getElementById('modeSelect').addEventListener('change', function() {
+                const difficultyGroup = document.getElementById('difficultyGroup');
+                difficultyGroup.style.display = this.value === 'ai' ? 'flex' : 'none';
+            });
+            
+            document.getElementById('startGameBtn').addEventListener('click', function() {
+                const mode = document.getElementById('modeSelect').value;
+                const difficulty = document.getElementById('difficultySelect').value;
+                const aiEnabledParam = mode === 'ai';
+                
+                scores = { player1: 0, player2: 0, draw: 0 };
+                document.getElementById('playerScore').textContent = '0';
+                document.getElementById('aiScore').textContent = '0';
+                document.getElementById('drawScore').textContent = '0';
+                
+                newGame(aiEnabledParam, difficulty);
+            });
+            
+            document.getElementById('resetBtn').addEventListener('click', resetGame);
+            
+            // Start with default game
+            newGame(true, 'medium');
+        });
+    </script>
+</body>
+</html>
